@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Patroli Security Scanner</title>
+  <script src="https://unpkg.com/html5-qrcode"></script>
+  <style>
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      max-width: 480px;
+      margin: 0 auto;
+      padding: 16px;
+      background: #f1f5f9;
+      color: #0f172a;
+    }
+    .card {
+      background: #ffffff;
+      padding: 16px;
+      border-radius: 12px;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+      margin-bottom: 16px;
+    }
+    h2 {
+      margin: 0 0 6px;
+      font-size: 1.25rem;
+    }
+    .sub {
+      margin: 0 0 12px;
+      font-size: 0.85rem;
+      color: #475569;
+    }
+    label {
+      display: block;
+      font-weight: 600;
+      margin: 12px 0 6px;
+      font-size: 0.9rem;
+    }
+    input, select, textarea, button {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid #cbd5e1;
+      box-sizing: border-box;
+      font-size: 1rem;
+      font-family: inherit;
+    }
+    input:focus, select:focus, textarea:focus {
+      outline: 2px solid #2563eb;
+      border-color: #2563eb;
+    }
+    button {
+      background: #2563eb;
+      color: #ffffff;
+      font-weight: 600;
+      border: none;
+      margin-top: 16px;
+      cursor: pointer;
+    }
+    button:hover:not(:disabled) {
+      background: #1d4ed8;
+    }
+    button:disabled {
+      background: #94a3b8;
+      cursor: not-allowed;
+    }
+    #reader {
+      width: 100%;
+      border-radius: 8px;
+      overflow: hidden;
+      background: #0f172a;
+    }
+    .info-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-top: 10px;
+      font-size: 0.88rem;
+    }
+    .badge {
+      display: inline-block;
+      padding: 4px 10px;
+      background: #dbeafe;
+      color: #1e40af;
+      border-radius: 6px;
+      font-weight: 600;
+      word-break: break-all;
+    }
+    .gps-text {
+      color: #475569;
+      font-size: 0.8rem;
+    }
+    .manual-row {
+      display: flex;
+      gap: 8px;
+      margin-top: 8px;
+    }
+    .manual-row input {
+      margin: 0;
+      flex: 1;
+      font-size: 0.92rem;
+    }
+    .btn-secondary {
+      width: auto;
+      margin: 0;
+      padding: 10px 14px;
+      background: #e2e8f0;
+      color: #0f172a;
+      font-size: 0.9rem;
+      white-space: nowrap;
+    }
+    .btn-secondary:hover:not(:disabled) {
+      background: #cbd5e1;
+    }
+    .preview-box {
+      margin-top: 10px;
+      display: none;
+    }
+    .preview-box img {
+      width: 100%;
+      max-height: 220px;
+      object-fit: cover;
+      border-radius: 8px;
+      border: 1px solid #cbd5e1;
+    }
+    .compress-info {
+      font-size: 0.78rem;
+      color: #15803d;
+      margin-top: 4px;
+      font-weight: 600;
+    }
+    #statusMsg {
+      margin-top: 12px;
+      font-weight: 600;
+      text-align: center;
+      font-size: 0.92rem;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="card">
+    <h2>Patroli Security</h2>
+    <p class="sub">Scan QR titik patroli, ambil foto kondisi, lalu kirim ke Excel.</p>
+
+    <label for="petugas">Nama Petugas</label>
+    <input type="text" id="petugas" placeholder="Contoh: Faris" required>
+
+    <label>1. Scan QR Code Titik</label>
+    <div id="reader"></div>
+
+    <div class="info-row">
+      <span>Titik: <span id="hasilTitik" class="badge">Belum di-scan</span></span>
+    </div>
+    <div class="info-row">
+      <span id="gpsInfo" class="gps-text">GPS: Menunggu lokasi...</span>
+    </div>
+
+    <label for="manualKode">Input Kode Manual (Cadangan)</label>
+    <div class="manual-row">
+      <input type="text" id="manualKode" placeholder="Contoh: CHK-01-GERBANG-UTAMA">
+      <button type="button" class="btn-secondary" onclick="pakaiKodeManual()">Pakai</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <label for="status">2. Kondisi Titik</label>
+    <select id="status">
+      <option value="Aman">Aman / Normal</option>
+      <option value="Temuan">Ada Temuan / Kendala</option>
+    </select>
+
+    <label for="fotoInput">3. Foto Lokasi / Temuan (Otomatis Terkompresi)</label>
+    <input type="file" id="fotoInput" accept="image/*" capture="environment">
+    <div id="previewBox" class="preview-box">
+      <img id="fotoPreview" alt="Preview foto patroli">
+      <div id="compressInfo" class="compress-info"></div>
+    </div>
+
+    <label for="catatan">Catatan (Opsional)</label>
+    <textarea id="catatan" rows="2" placeholder="Isi jika ada pintu terbuka, lampu mati, dll."></textarea>
+
+    <button id="btnKirim" onclick="kirimData()" disabled>Kirim Laporan ke Excel</button>
+    <div id="statusMsg"></div>
+  </div>
+
+  <script>
+    const API_URL = "/api/scan";
+    let kodeTitik = "";
+    let koordinat = { lat: "", lng: "" };
+    let fotoBase64Compressed = "";
+
+    const inputPetugas = document.getElementById("petugas");
+    const gpsInfo = document.getElementById("gpsInfo");
+    const btnKirim = document.getElementById("btnKirim");
+    const fotoInput = document.getElementById("fotoInput");
+    const previewBox = document.getElementById("previewBox");
+    const fotoPreview = document.getElementById("fotoPreview");
+    const compressInfo = document.getElementById("compressInfo");
+
+    inputPetugas.value = localStorage.getItem("nama_petugas") || "";
+    inputPetugas.addEventListener("change", () => {
+      localStorage.setItem("nama_petugas", inputPetugas.value.trim());
+    });
+
+    function setKodeTitik(kode) {
+      kodeTitik = (kode || "").trim();
+      document.getElementById("hasilTitik").innerText = kodeTitik || "Belum di-scan";
+      btnKirim.disabled = !kodeTitik;
+    }
+
+    function pakaiKodeManual() {
+      const val = document.getElementById("manualKode").value.trim();
+      if (!val) {
+        alert("Masukkan kode titik terlebih dahulu.");
+        return;
+      }
+      setKodeTitik(val);
+    }
+
+    function formatKB(bytes) {
+      return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+    }
+
+    function compressImageFile(file, maxWidth = 800, quality = 0.7) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+          const img = new Image();
+          img.onload = () => {
+            let w = img.width;
+            let h = img.height;
+            if (w > maxWidth) {
+              h = Math.max(1, Math.round((h * maxWidth) / w));
+              w = maxWidth;
+            }
+
+            const canvas = document.createElement("canvas");
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext("2d");
+            ctx.drawImage(img, 0, 0, w, h);
+
+            const dataUrl = canvas.toDataURL("image/jpeg", quality);
+            const approxBytes = Math.round((dataUrl.split(",")[1].length * 3) / 4);
+            resolve({ dataUrl, approxBytes, w, h });
+          };
+          img.onerror = () => reject(new Error("Gagal membaca gambar."));
+          img.src = ev.target.result;
+        };
+        reader.onerror = () => reject(new Error("Gagal membuka file foto."));
+        reader.readAsDataURL(file);
+      });
+    }
+
+    fotoInput.addEventListener("change", async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) {
+        fotoBase64Compressed = "";
+        previewBox.style.display = "none";
+        return;
+      }
+
+      try {
+        compressInfo.innerText = "Mengompresi foto...";
+        previewBox.style.display = "block";
+        const result = await compressImageFile(file, 800, 0.7);
+        fotoBase64Compressed = result.dataUrl;
+        fotoPreview.src = result.dataUrl;
+        compressInfo.innerText =
+          `Terkompresi: ${formatKB(file.size)} -> ~${formatKB(result.approxBytes)} (${result.w}x${result.h}px)`;
+      } catch (err) {
+        fotoBase64Compressed = "";
+        previewBox.style.display = "none";
+        alert("Gagal memproses foto: " + err.message);
+      }
+    });
+
+    if (navigator.geolocation) {
+      navigator.geolocation.watchPosition(
+        (pos) => {
+          koordinat.lat = pos.coords.latitude.toFixed(6);
+          koordinat.lng = pos.coords.longitude.toFixed(6);
+          gpsInfo.innerText = `GPS: ${koordinat.lat}, ${koordinat.lng}`;
+        },
+        (err) => {
+          gpsInfo.innerText = `GPS belum aktif (${err.message})`;
+        },
+        { enableHighAccuracy: true, maximumAge: 10000, timeout: 10000 }
+      );
+    } else {
+      gpsInfo.innerText = "GPS tidak didukung browser ini.";
+    }
+
+    const html5QrCode = new Html5Qrcode("reader");
+    html5QrCode.start(
+      { facingMode: "environment" },
+      { fps: 10, qrbox: { width: 220, height: 220 } },
+      (decodedText) => {
+        setKodeTitik(decodedText);
+        if (navigator.vibrate) navigator.vibrate(150);
+      },
+      () => {}
+    ).catch((err) => {
+      document.getElementById("statusMsg").style.color = "#dc2626";
+      document.getElementById("statusMsg").innerText = "Gagal membuka kamera: " + err;
+    });
+
+    async function kirimData() {
+      const petugas = inputPetugas.value.trim();
+      if (!petugas) {
+        alert("Isi nama petugas terlebih dahulu.");
+        inputPetugas.focus();
+        return;
+      }
+      if (!kodeTitik) {
+        alert("Scan QR Code atau masukkan kode titik terlebih dahulu.");
+        return;
+      }
+
+      const msg = document.getElementById("statusMsg");
+      btnKirim.disabled = true;
+      btnKirim.innerText = "Menyimpan ke Excel...";
+      msg.innerText = "";
+
+      const payload = {
+        petugas,
+        kode_titik: kodeTitik,
+        status: document.getElementById("status").value,
+        catatan: document.getElementById("catatan").value.trim(),
+        lat: koordinat.lat,
+        lng: koordinat.lng,
+        foto_base64: fotoBase64Compressed,
+      };
+
+      try {
+        const res = await fetch(API_URL, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          throw new Error(data.error || "Gagal menyimpan data ke Excel.");
+        }
+
+        msg.style.color = data.warning ? "#b45309" : "#15803d";
+        msg.innerText = data.warning
+          ? `Tersimpan di antrean (${kodeTitik}) • ${data.warning}`
+          : `Tersimpan di Excel (${kodeTitik}) • ${data.waktu}`;
+
+        setKodeTitik("");
+        fotoBase64Compressed = "";
+        fotoInput.value = "";
+        previewBox.style.display = "none";
+        document.getElementById("manualKode").value = "";
+        document.getElementById("catatan").value = "";
+        document.getElementById("status").value = "Aman";
+      } catch (err) {
+        msg.style.color = "#dc2626";
+        msg.innerText = "Gagal kirim: " + err.message;
+        btnKirim.disabled = false;
+      } finally {
+        btnKirim.innerText = "Kirim Laporan ke Excel";
+      }
+    }
+  </script>
+</body>
+</html>
